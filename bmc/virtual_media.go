@@ -13,6 +13,11 @@ type VirtualMediaSetter interface {
 	SetVirtualMedia(ctx context.Context, kind, mediaURL string) (ok bool, err error)
 }
 
+// VirtualMediaInserter inserts virtual media into a free slot without ejecting other media
+type VirtualMediaInserter interface {
+	InsertVirtualMedia(ctx context.Context, kind, mediaURL string) (ok bool, err error)
+}
+
 // VirtualMediaEjecter ejects the virtual media attached to a machine
 type VirtualMediaEjecter interface {
 	EjectVirtualMedia(ctx context.Context, kind string) (ok bool, err error)
@@ -136,4 +141,64 @@ func EjectVirtualMediaFromInterfaces(ctx context.Context, kind string, generic [
 		return ok, metadata, multierror.Append(err, errors.New("no VirtualMediaEjecter implementations found"))
 	}
 	return ejectVirtualMedia(ctx, kind, ejecters)
+}
+
+// virtualMediaInserterProvider is an internal struct to correlate an implementation/provider and its name
+type virtualMediaInserterProvider struct {
+	name                 string
+	virtualMediaInserter VirtualMediaInserter
+}
+
+// insertVirtualMedia inserts the virtual media.
+func insertVirtualMedia(ctx context.Context, kind, mediaURL string, b []virtualMediaInserterProvider) (ok bool, metadata Metadata, err error) {
+	var metadataLocal Metadata
+
+	for _, elem := range b {
+		if elem.virtualMediaInserter == nil {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			err = multierror.Append(err, ctx.Err())
+
+			return false, metadata, err
+		default:
+			metadataLocal.ProvidersAttempted = append(metadataLocal.ProvidersAttempted, elem.name)
+			ok, insertErr := elem.virtualMediaInserter.InsertVirtualMedia(ctx, kind, mediaURL)
+			if insertErr != nil {
+				err = multierror.Append(err, errors.WithMessagef(insertErr, "provider: %v", elem.name))
+				continue
+			}
+			if !ok {
+				err = multierror.Append(err, fmt.Errorf("provider: %v, failed to insert virtual media", elem.name))
+				continue
+			}
+			metadataLocal.SuccessfulProvider = elem.name
+			return ok, metadataLocal, nil
+		}
+	}
+	return ok, metadataLocal, multierror.Append(err, errors.New("failed to insert virtual media"))
+}
+
+// InsertVirtualMediaFromInterfaces identifies implementations of the VirtualMediaInserter interface and passes the found implementations to the insertVirtualMedia() wrapper
+func InsertVirtualMediaFromInterfaces(ctx context.Context, kind, mediaURL string, generic []interface{}) (ok bool, metadata Metadata, err error) {
+	inserters := make([]virtualMediaInserterProvider, 0)
+	for _, elem := range generic {
+		if elem == nil {
+			continue
+		}
+		temp := virtualMediaInserterProvider{name: getProviderName(elem)}
+		switch p := elem.(type) {
+		case VirtualMediaInserter:
+			temp.virtualMediaInserter = p
+			inserters = append(inserters, temp)
+		default:
+			e := fmt.Sprintf("not a VirtualMediaInserter implementation: %T", p)
+			err = multierror.Append(err, errors.New(e))
+		}
+	}
+	if len(inserters) == 0 {
+		return ok, metadata, multierror.Append(err, errors.New("no VirtualMediaInserter implementations found"))
+	}
+	return insertVirtualMedia(ctx, kind, mediaURL, inserters)
 }

@@ -625,6 +625,22 @@ func (c *Client) SetVirtualMedia(ctx context.Context, kind, mediaURL string) (ok
 	return ok, err
 }
 
+// InsertVirtualMedia attaches a virtual media device of type kind, streamed from mediaURL, to the
+// first slot of the kind that holds no media. Unlike SetVirtualMedia it ejects nothing, so a BMC
+// can hold several images at once, for example a CD and a USBStick on a BMC whose slots each list
+// both kinds. Eject stale media first with EjectVirtualMedia. It fails when no slot of the kind is
+// free.
+func (c *Client) InsertVirtualMedia(ctx context.Context, kind, mediaURL string) (ok bool, err error) {
+	ctx, span := c.traceprovider.Tracer(pkgName).Start(ctx, "InsertVirtualMedia")
+	defer span.End()
+
+	ok, metadata, err := bmc.InsertVirtualMediaFromInterfaces(ctx, kind, mediaURL, c.registry().GetDriverInterfaces())
+	c.setMetadata(metadata)
+	metadata.RegisterSpanAttributes(c.Auth.Host, span)
+
+	return ok, err
+}
+
 // EjectVirtualMedia ejects the virtual media of type kind from every slot that has it attached.
 func (c *Client) EjectVirtualMedia(ctx context.Context, kind string) (ok bool, err error) {
 	ctx, span := c.traceprovider.Tracer(pkgName).Start(ctx, "EjectVirtualMedia")

@@ -268,6 +268,11 @@ func (c *Conn) SetVirtualMedia(ctx context.Context, kind, mediaURL string) (ok b
 	return c.redfishwrapper.SetVirtualMedia(ctx, kind, mediaURL)
 }
 
+// InsertVirtualMedia inserts the virtual media into a free slot, and ejects nothing
+func (c *Conn) InsertVirtualMedia(ctx context.Context, kind, mediaURL string) (ok bool, err error) {
+	return c.redfishwrapper.InsertVirtualMedia(ctx, kind, mediaURL)
+}
+
 // EjectVirtualMedia ejects the virtual media
 func (c *Conn) EjectVirtualMedia(ctx context.Context, kind string) (ok bool, err error) {
 	return c.redfishwrapper.EjectVirtualMedia(ctx, kind)
